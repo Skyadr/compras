@@ -1,0 +1,13 @@
+{
+  "check": {
+    "healthy": {
+      "description": "200 - responde que a API está saudável",
+      "expectedStatus": 200
+    },
+    "unhealthy": {
+      "description": "503 - responde que a API está com problemas",
+      "expectedStatus": 503,
+      "skipReason": "Não reproduzível sem derrubar o banco em memória ou alterar a aplicação"
+    }
+  }
+}

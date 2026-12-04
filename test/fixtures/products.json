@@ -1,0 +1,56 @@
+{
+  "list": {
+    "success": {
+      "description": "200 - lista os produtos",
+      "expectedStatus": 200
+    }
+  },
+  "getById": {
+    "existing": {
+      "description": "200 - detalha um produto existente",
+      "id": 1,
+      "expectedStatus": 200
+    },
+    "invalidId": {
+      "description": "400 - rejeita id não numérico",
+      "id": "abc",
+      "expectedStatus": 400
+    },
+    "notFound": {
+      "description": "404 - responde produto não encontrado",
+      "id": 99999,
+      "expectedStatus": 404
+    }
+  },
+  "create": {
+    "success": {
+      "description": "201 - admin cadastra produto com nome ainda não usado",
+      "profile": "admin",
+      "body": { "name": "Produto Automação {{timestamp}}", "description": "Criado pelos testes automatizados", "price": 9.99, "stock": 10 },
+      "expectedStatus": 201
+    },
+    "invalidData": {
+      "description": "400 - rejeita cadastro com corpo vazio",
+      "profile": "admin",
+      "body": {},
+      "expectedStatus": 400
+    },
+    "withoutToken": {
+      "description": "401 - rejeita cadastro sem token",
+      "body": { "name": "Produto sem token", "price": 1, "stock": 1 },
+      "expectedStatus": 401
+    },
+    "customerProfile": {
+      "description": "403 - rejeita cadastro feito por cliente (sem perfil admin)",
+      "profile": "customer",
+      "body": { "name": "Produto de cliente", "price": 1, "stock": 1 },
+      "expectedStatus": 403
+    },
+    "duplicateName": {
+      "description": "409 - rejeita produto com nome já cadastrado",
+      "profile": "admin",
+      "body": { "name": "Arroz Tipo 1 5kg", "price": 27.9, "stock": 1 },
+      "expectedStatus": 409
+    }
+  }
+}

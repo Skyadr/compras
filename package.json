@@ -1,0 +1,42 @@
+{
+  "name": "compras-api",
+  "version": "1.0.0",
+  "description": "API REST para controle de compras com autenticação JWT, banco em memória e documentação Swagger.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "mocha \"test/**/*.test.js\"",
+    "test:health": "mocha \"test/health/**/*.test.js\"",
+    "test:auth": "mocha \"test/auth/**/*.test.js\"",
+    "test:products": "mocha \"test/products/**/*.test.js\"",
+    "test:purchases": "mocha \"test/purchases/**/*.test.js\""
+  },
+  "keywords": [
+    "express",
+    "jwt",
+    "api",
+    "compras",
+    "swagger"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.3.0",
+    "js-yaml": "^5.5.0",
+    "jsonwebtoken": "^9.0.3",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "chai": "^6.3.0",
+    "dotenv": "^18.0.10",
+    "mocha": "^12.0.3",
+    "mochawesome": "^8.1.1",
+    "supertest": "^7.3.2"
+  }
+}

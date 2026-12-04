@@ -1,0 +1,63 @@
+{
+  "create": {
+    "success": {
+      "description": "201 - realiza compra de 1 unidade de produto com estoque",
+      "profile": "customer",
+      "body": { "items": [{ "productId": 2, "quantity": 1 }] },
+      "expectedStatus": 201
+    },
+    "emptyItems": {
+      "description": "400 - rejeita compra com lista de itens vazia",
+      "profile": "customer",
+      "body": { "items": [] },
+      "expectedStatus": 400
+    },
+    "withoutToken": {
+      "description": "401 - rejeita compra sem token",
+      "body": { "items": [{ "productId": 2, "quantity": 1 }] },
+      "expectedStatus": 401
+    },
+    "insufficientStock": {
+      "description": "422 - rejeita compra com quantidade acima do estoque",
+      "profile": "customer",
+      "body": { "items": [{ "productId": 1, "quantity": 999999 }] },
+      "expectedStatus": 422
+    }
+  },
+  "list": {
+    "success": {
+      "description": "200 - lista as compras do usuário autenticado",
+      "profile": "customer",
+      "expectedStatus": 200
+    },
+    "withoutToken": {
+      "description": "401 - rejeita listagem sem token",
+      "expectedStatus": 401
+    }
+  },
+  "getById": {
+    "existing": {
+      "description": "200 - detalha uma compra do próprio usuário",
+      "profile": "customer",
+      "id": 1,
+      "expectedStatus": 200
+    },
+    "invalidId": {
+      "description": "400 - rejeita id não numérico",
+      "profile": "customer",
+      "id": "abc",
+      "expectedStatus": 400
+    },
+    "withoutToken": {
+      "description": "401 - rejeita consulta sem token",
+      "id": 1,
+      "expectedStatus": 401
+    },
+    "notFound": {
+      "description": "404 - responde compra não encontrada",
+      "profile": "customer",
+      "id": 99999,
+      "expectedStatus": 404
+    }
+  }
+}

@@ -1,0 +1,400 @@
+openapi: 3.0.3
+info:
+  title: Compras API
+  version: 1.0.0
+  description: |
+    API REST para controle de compras: cadastro e login de usuários (JWT),
+    catálogo de produtos e realização de compras.
+
+    **Como autenticar:** faça `POST /auth/login`, copie o `token` da resposta,
+    clique em **Authorize** e cole o token (sem o prefixo `Bearer`).
+
+    Usuários de teste: `admin@compras.com` / `admin123` (admin),
+    `joao@compras.com` / `123456` e `maria@compras.com` / `123456` (clientes).
+servers:
+  - url: http://localhost:3000
+    description: Ambiente local
+tags:
+  - name: Health
+    description: Saúde da API
+  - name: Auth
+    description: Cadastro e login de usuários
+  - name: Products
+    description: Catálogo de produtos
+  - name: Purchases
+    description: Realização e consulta de compras
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Verifica se a API está de pé e saudável
+      responses:
+        '200':
+          description: API saudável
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: API com problemas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Cadastra um novo usuário (perfil customer)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Usuário cadastrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Email já cadastrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Autentica o usuário e retorna um token JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Login realizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Retorna os dados do usuário autenticado
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Usuário autenticado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /products:
+    get:
+      tags: [Products]
+      summary: Lista os produtos
+      parameters:
+        - name: inStock
+          in: query
+          required: false
+          description: Quando `true`, retorna apenas produtos com estoque disponível
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Lista de produtos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Product' }
+    post:
+      tags: [Products]
+      summary: Cadastra um produto (somente admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductRequest' }
+      responses:
+        '201':
+          description: Produto cadastrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Já existe um produto com este nome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /products/{id}:
+    get:
+      tags: [Products]
+      summary: Detalha um produto
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Produto encontrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /purchases:
+    post:
+      tags: [Purchases]
+      summary: Realiza uma compra
+      description: |
+        Recebe a lista de produtos e quantidades. Todos os itens são validados
+        (existência e estoque) antes de qualquer alteração: se um item falhar,
+        nada é comprado. Itens repetidos do mesmo produto são somados.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseRequest' }
+      responses:
+        '201':
+          description: Compra realizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Purchase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: Produto inexistente ou estoque insuficiente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: Não foi possível realizar a compra
+                details:
+                  - 'Estoque insuficiente para "Papel Higiênico 12 rolos" (solicitado: 1, disponível: 0)'
+                requestId: 5f0c2b7e-1d3a-4b8e-9a0f-2c1d3e4f5a6b
+    get:
+      tags: [Purchases]
+      summary: Lista compras (cliente vê as próprias; admin vê todas)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Lista de compras
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Purchase' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /purchases/{id}:
+    get:
+      tags: [Purchases]
+      summary: Detalha uma compra
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Compra encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Purchase' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    BadRequest:
+      description: Requisição inválida
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token ausente, inválido ou expirado / credenciais inválidas
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Usuário sem permissão
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [error, requestId]
+      properties:
+        error: { type: string, example: Dados inválidos }
+        details:
+          type: array
+          items: { type: string }
+        requestId:
+          type: string
+          description: Identificador da requisição, útil para localizar os logs
+          example: 5f0c2b7e-1d3a-4b8e-9a0f-2c1d3e4f5a6b
+
+    Health:
+      type: object
+      required: [status, timestamp, startedAt, uptimeSeconds, version, checks]
+      properties:
+        status: { type: string, enum: [UP, DOWN] }
+        timestamp: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        uptimeSeconds: { type: integer }
+        version: { type: string, example: 1.0.0 }
+        checks:
+          type: object
+          required: [database, memory]
+          properties:
+            database:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [UP, DOWN] }
+                error:
+                  type: string
+                  description: Presente apenas quando status é DOWN
+                tables:
+                  type: object
+                  additionalProperties: { type: integer }
+                  example: { users: 3, products: 7, purchases: 3 }
+            memory:
+              type: object
+              required: [status, rssMB, heapUsedMB]
+              properties:
+                status: { type: string, enum: [UP, DOWN] }
+                rssMB: { type: integer }
+                heapUsedMB: { type: integer }
+
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 2, example: Ana Lima }
+        email: { type: string, format: email, example: ana@compras.com }
+        password: { type: string, minLength: 6, example: senha123 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: joao@compras.com }
+        password: { type: string, example: '123456' }
+
+    LoginResponse:
+      type: object
+      required: [token, tokenType, expiresIn, user]
+      properties:
+        token: { type: string }
+        tokenType: { type: string, example: Bearer }
+        expiresIn: { type: string, example: 1h }
+        user: { $ref: '#/components/schemas/User' }
+
+    User:
+      type: object
+      required: [id, name, email, role, createdAt]
+      properties:
+        id: { type: integer, example: 2 }
+        name: { type: string, example: João Silva }
+        email: { type: string, example: joao@compras.com }
+        role: { type: string, enum: [admin, customer] }
+        createdAt: { type: string, format: date-time }
+
+    ProductRequest:
+      type: object
+      required: [name, price, stock]
+      properties:
+        name: { type: string, minLength: 2, example: Açúcar Refinado 1kg }
+        description: { type: string, example: Açúcar refinado especial }
+        price: { type: number, minimum: 0.01, example: 4.99 }
+        stock: { type: integer, minimum: 0, example: 100 }
+
+    Product:
+      type: object
+      required: [id, name, description, price, stock, createdAt]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Arroz Tipo 1 5kg }
+        description: { type: string, example: Pacote de arroz branco tipo 1 }
+        price: { type: number, example: 27.9 }
+        stock: { type: integer, example: 50 }
+        createdAt: { type: string, format: date-time }
+
+    PurchaseRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: { type: integer, minimum: 1, example: 1 }
+              quantity: { type: integer, minimum: 1, example: 2 }
+      example:
+        items:
+          - productId: 1
+            quantity: 2
+          - productId: 4
+            quantity: 3
+
+    PurchaseItem:
+      type: object
+      required: [productId, productName, unitPrice, quantity, subtotal]
+      properties:
+        productId: { type: integer, example: 1 }
+        productName: { type: string, example: Arroz Tipo 1 5kg }
+        unitPrice: { type: number, example: 27.9 }
+        quantity: { type: integer, example: 2 }
+        subtotal: { type: number, example: 55.8 }
+
+    Purchase:
+      type: object
+      required: [id, userId, items, total, status, createdAt]
+      properties:
+        id: { type: integer, example: 4 }
+        userId: { type: integer, example: 2 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PurchaseItem' }
+        total: { type: number, example: 71.67 }
+        status: { type: string, enum: [COMPLETED] }
+        createdAt: { type: string, format: date-time }
