@@ -1,0 +1,82 @@
+name: Testes automatizados
+
+# Roda quando um pull request com destino à main é aberto, reaberto
+# ou recebe novos commits (synchronize) depois de aberto.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: testes-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes da API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      PORT: 3000
+      LOG_TO_FILE: 'false'
+      BASE_URL: http://localhost:3000
+      SWAGGER_PATH: src/docs/swagger.yaml
+      TEST_TIMEOUT: 10000
+      # Usuários de teste criados pelo seed da API (src/database/seed.js)
+      CUSTOMER_EMAIL: joao@compras.com
+      CUSTOMER_PASSWORD: '123456'
+      ADMIN_EMAIL: admin@compras.com
+      ADMIN_PASSWORD: admin123
+
+    steps:
+      # 1) Clona o projeto
+      - name: Clonar o projeto
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 2) Instala as dependências
+      - name: Instalar dependências
+        run: npm ci
+
+      # 3) Inicia a API em segundo plano
+      - name: Iniciar a API
+        run: |
+          nohup npm start > api.log 2>&1 &
+          echo $! > api.pid
+
+      # 4) Confere a cada 1 segundo se a API está de pé (endpoint /health)
+      - name: Aguardar a API ficar de pé
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "$BASE_URL/health" > /dev/null; then
+              echo "API de pé após $i tentativa(s)."
+              exit 0
+            fi
+            echo "Tentativa $i: API ainda não respondeu, aguardando 1 segundo..."
+            sleep 1
+          done
+          echo "::error::A API não respondeu em $BASE_URL/health após 60 segundos."
+          cat api.log
+          exit 1
+
+      # 5) Executa os testes. Se algum falhar, o job falha e o merge fica bloqueado.
+      - name: Executar os testes
+        run: npm test
+
+      - name: Log da API
+        if: always()
+        run: cat api.log || true
+
+      - name: Publicar relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-testes
+          path: reports/
+          if-no-files-found: ignore
