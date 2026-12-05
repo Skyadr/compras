@@ -318,6 +318,58 @@ O teste pendente é `GET /health` → `503`, que só acontece com a aplicação 
 
 Cada execução cria um usuário (`automacao.<timestamp>@compras.com`), um produto (`Produto Automação <timestamp>`) e uma compra de 1 unidade do produto 2 para o João. Reiniciar a API restaura os dados originais.
 
+## Testes de performance (k6)
+
+Os testes de performance ficam em `k6/` e medem o tempo de resposta do fluxo principal de cada operação, ou seja, das 10 operações com resposta 2xx.
+
+- **Carga:** a subida vai de 0 a 50 usuários virtuais (VUs) em 5 s. Os 50 VUs se mantêm por 10 s, e a descida até 0 leva mais 5 s.
+- **Fluxo de cada iteração:**
+  1. `GET /health`, `GET /products` e `GET /products/{id}`;
+  2. `POST /auth/register` (cliente novo), `POST /auth/login` e `GET /auth/me`;
+  3. `POST /products` (como admin);
+  4. `POST /purchases`, `GET /purchases` e `GET /purchases/{id}`;
+  5. 1 s de pausa.
+- **Critério de aprovação:** P(95) abaixo de 200 ms, no geral e em cada operação. Ele é configurado como thresholds do k6.
+- **Preparação (`setup`):** o admin faz login e cria um produto com estoque alto, para as compras não esgotarem o estoque do seed. Essas chamadas ficam fora das métricas por operação.
+
+Com a API no ar e o [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) instalado:
+
+```powershell
+npm run test:performance
+```
+
+Ao final, o k6 mostra um resumo no terminal e grava:
+- `k6/reports/relatorio-performance.html`: o relatório com veredito, análises automáticas (saturação, capacidade, variabilidade, onde o tempo foi gasto, erros), gráfico de P(95) por operação, tabela completa de percentis e perfil de carga;
+- `k6/reports/resumo-performance.json`: os dados brutos do k6.
+
+Os valores vêm do `.env` (`BASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`). Também dá para ajustar a carga pela linha de comando:
+
+```powershell
+k6 run -e PERF_VUS=20 -e PERF_HOLD=30s -e PERF_P95_THRESHOLD_MS=300 k6/compras-performance.test.js
+```
+
+| Variável                 | Padrão       | Descrição                         |
+|--------------------------|--------------|-----------------------------------|
+| `PERF_VUS`               | `50`         | Usuários virtuais no platô        |
+| `PERF_RAMP_UP`           | `5s`         | Duração da subida                 |
+| `PERF_HOLD`              | `10s`        | Duração do platô                  |
+| `PERF_RAMP_DOWN`         | `5s`         | Duração da descida                |
+| `PERF_P95_THRESHOLD_MS`  | `200`        | Limite do P(95), em ms            |
+| `PERF_REPORT_DIR`        | `k6/reports` | Pasta dos relatórios (precisa existir) |
+
+```
+k6/
+├── compras-performance.test.js   # Cenário: carga, thresholds, setup e fluxo
+└── helpers/
+    ├── config.js                 # Lê o .env, define a carga e as operações
+    ├── http.js                   # request(): chamada com tag da operação e check do status
+    ├── auth.js                   # register(), login(), me()
+    ├── api.js                    # Chamadas de produtos, compras e health
+    └── report.js                 # handleSummary: análises, resumo no terminal e HTML
+```
+
+Cada execução cria na base cerca de um usuário, um produto e uma compra por iteração. Reiniciar a API restaura os dados originais.
+
 ## URLs importantes
 
 | URL                                          | Descrição               |
