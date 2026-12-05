@@ -9,7 +9,8 @@ A API tem:
 - **realização de compras**, com validação de estoque e cálculo de total;
 - **banco de dados em memória**, sem nada para instalar;
 - **logs por camada**, com um identificador por requisição;
-- endpoint **/health** e documentação **Swagger**.
+- endpoint **/health** e documentação **Swagger**;
+- **testes automatizados** de API (Mocha + Chai) e **testes de performance** (k6).
 
 ## Arquitetura
 
@@ -43,7 +44,9 @@ Cada controller exporta `{ basePath, router }`, e o `server.js` só faz `app.use
 
 ## Como instalar e executar
 
-Pré-requisito: **Node.js 20.19+** (a API roda a partir do 18, mas os testes automatizados usam o Chai 6, que exige 20.19+).
+Pré-requisitos:
+- **Node.js 20.19+**. A API roda a partir do 18, mas os testes automatizados usam o Chai 6, que exige 20.19+.
+- **k6**, só para os [testes de performance](#testes-de-performance-k6).
 
 ```powershell
 npm install
@@ -318,6 +321,182 @@ O teste pendente é `GET /health` → `503`, que só acontece com a aplicação 
 
 Cada execução cria um usuário (`automacao.<timestamp>@compras.com`), um produto (`Produto Automação <timestamp>`) e uma compra de 1 unidade do produto 2 para o João. Reiniciar a API restaura os dados originais.
 
+## Testes de performance (k6)
+
+Os testes de performance ficam em `k6/` e medem o tempo de resposta da API sob carga. Eles cobrem o fluxo principal de cada operação (verbo + endpoint), ou seja, as 10 operações com resposta 2xx.
+
+### Pré-requisitos
+
+- **k6** instalado ([guia oficial](https://grafana.com/docs/k6/latest/set-up/install-k6/)). No Windows, instale com um destes comandos:
+
+  ```powershell
+  winget install k6 --source winget
+  ```
+
+  ```powershell
+  choco install k6
+  ```
+
+  Depois, **abra um terminal novo** e confira a instalação:
+
+  ```powershell
+  k6 version
+  ```
+
+- **A API no ar** na URL do `BASE_URL` do `.env`.
+- **Arquivo `.env`** com `ADMIN_EMAIL` e `ADMIN_PASSWORD`: o teste usa o admin para cadastrar produtos.
+
+### O que o teste faz
+
+| Item | Valor |
+|---|---|
+| Carga | Sobe de 0 a **50 VUs** (usuários virtuais) em **5 s**, mantém os 50 VUs por **10 s** e desce até 0 em **5 s** |
+| Duração | Cerca de 20 s de carga, mais o tempo para as últimas iterações terminarem |
+| Critério de aprovação | **P(95) < 200 ms**, no geral e em cada operação (thresholds do k6) |
+| Operações medidas | `GET /health`, `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `GET /products`, `GET /products/{id}`, `POST /products`, `POST /purchases`, `GET /purchases`, `GET /purchases/{id}` |
+
+Cada VU repete este fluxo, que simula um cliente novo do começo ao fim:
+
+1. Navega pela loja: `GET /health`, `GET /products` e `GET /products/{id}` (um produto do seed sorteado).
+2. Cria a conta e entra: `POST /auth/register`, `POST /auth/login` e `GET /auth/me`.
+3. O admin cadastra um produto: `POST /products`.
+4. Compra e consulta: `POST /purchases`, `GET /purchases` e `GET /purchases/{id}`.
+5. Pausa 1 s antes da próxima iteração.
+
+Antes da carga, a etapa de preparação (`setup`) faz o login do admin e cria um produto com estoque de 10 milhões. As compras usam esse produto, para não esgotar o estoque do seed nem gerar respostas `422`. As requisições da preparação recebem a tag `[setup]` e ficam fora das métricas por operação.
+
+### Como executar
+
+1. **Suba a API.** Para uma medição mais limpa, reduza os logs. O nível `debug` escreve várias linhas por requisição no console e em arquivo, e isso também consome tempo da API:
+
+   ```powershell
+   $env:LOG_LEVEL = "warn"; $env:LOG_TO_FILE = "false"; npm start
+   ```
+
+   Para medir a API exatamente como ela roda no dia a dia, use só `npm start`. Anote qual configuração usou, porque o resultado muda de uma para a outra.
+
+2. **Rode o teste em outro terminal:**
+
+   ```powershell
+   npm run test:performance
+   ```
+
+3. **Abra o relatório:**
+
+   ```powershell
+   Start-Process k6/reports/relatorio-performance.html
+   ```
+
+Prefira reiniciar a API entre execuções. Cada execução cria cerca de um usuário, um produto e uma compra por iteração (perto de 90 de cada com a carga padrão), e as listas maiores deixam as execuções seguintes um pouco mais lentas.
+
+### Configuração
+
+O teste lê `BASE_URL`, `ADMIN_EMAIL` e `ADMIN_PASSWORD` do `.env`. A carga e o critério têm valores padrão, que podem ser trocados com `-e` na linha de comando:
+
+| Variável                 | Padrão       | Descrição                                  |
+|--------------------------|--------------|--------------------------------------------|
+| `PERF_VUS`               | `50`         | Usuários virtuais no platô                 |
+| `PERF_RAMP_UP`           | `5s`         | Duração da subida                          |
+| `PERF_HOLD`              | `10s`        | Duração do platô                           |
+| `PERF_RAMP_DOWN`         | `5s`         | Duração da descida                         |
+| `PERF_P95_THRESHOLD_MS`  | `200`        | Limite do P(95), em ms                     |
+| `PERF_REPORT_DIR`        | `k6/reports` | Pasta dos relatórios (precisa existir)     |
+
+Ao rodar o `k6` diretamente, crie a pasta dos relatórios antes, porque o k6 não a cria sozinho. O `npm run test:performance` já faz isso. Exemplo com 20 VUs, platô de 30 s e limite de 300 ms:
+
+```powershell
+New-Item -ItemType Directory -Force k6/reports | Out-Null; k6 run -e PERF_VUS=20 -e PERF_HOLD=30s -e PERF_P95_THRESHOLD_MS=300 k6/compras-performance.test.js
+```
+
+Para testar outra instância da API:
+
+```powershell
+k6 run -e BASE_URL=http://localhost:4000 k6/compras-performance.test.js
+```
+
+### Relatórios
+
+Ao final, o k6 mostra um resumo no terminal e grava dois arquivos em `k6/reports/`. A pasta não vai para o git, e cada execução sobrescreve a anterior.
+
+| Arquivo | Conteúdo |
+|---|---|
+| `relatorio-performance.html` | Veredito, indicadores gerais, análises automáticas, gráfico de P(95) por operação com a linha do limite, tabela de percentis e perfil de carga |
+| `resumo-performance.json` | Dados brutos do k6, úteis para comparar execuções |
+
+As análises automáticas do relatório são:
+
+| Análise | O que mostra |
+|---|---|
+| Veredito | Quantas operações ficaram abaixo do limite e o P(95) geral |
+| Operações acima do limite | Quanto cada operação reprovada passou do limite (ex.: `7×`) |
+| Onde o tempo foi gasto | As operações que mais somaram tempo de resposta, com o fator de custo conhecido de cada uma |
+| Saturação do servidor | Se até a operação mais leve ficou lenta, sinal de que o servidor inteiro está enfileirando requisições |
+| Capacidade | Iterações por segundo que a carga pediu, comparadas com as que a API conseguiu atender |
+| Variabilidade | Operações com P(95) muito acima da mediana, a chamada cauda longa |
+| Leitura × escrita | P(95) médio dos `GET` comparado ao dos `POST` |
+| Erros | Requisições que não responderam 2xx (elas distorcem os tempos) |
+| Rede × processamento | Se o tempo foi gasto na rede ou dentro da API |
+
+### Como interpretar o resultado
+
+- **P(95)** é o tempo abaixo do qual ficaram 95% das requisições. Um P(95) de 200 ms significa que só 5% das requisições demoraram mais que isso.
+- **Aprovado** exige que o P(95) geral e o de **todas** as 10 operações fiquem abaixo do limite.
+- **Código de saída:** quando algum threshold é ultrapassado, o k6 mostra `thresholds on metrics ... have been crossed` e termina com código **99**. Isso indica reprovação no critério, não erro no script. Erros de script ou de conexão aparecem como falhas de check e como erros na tabela do relatório.
+- **Compare execuções na mesma condição:** mesma máquina, mesma configuração de logs e API recém-iniciada.
+
+### Último resultado
+
+Execução de 04/12/2026, com 50 VUs, contra a API em `http://localhost:3000` com logs em `debug`:
+
+| Indicador | Valor |
+|---|---|
+| Resultado | **Reprovado**: 0 de 10 operações abaixo de 200 ms |
+| P(95) geral | 3.034 ms |
+| Requisições | 932 (≈ 38 req/s), **0 erros** |
+| Maiores P(95) | `POST /auth/register`: 5.293 ms · `POST /auth/login`: 3.033 ms |
+| Menor P(95) | `POST /products`: 899 ms |
+
+Principais pontos observados:
+
+1. **Cadastro e login concentram o custo.** Os dois usam bcrypt, que consome CPU, e somaram cerca de 50% de todo o tempo de resposta. Sem carga, cada um leva cerca de 114 ms, mais da metade do limite.
+2. **A lentidão atinge todas as operações.** O Node.js processa as requisições numa única thread. Enquanto o bcrypt ocupa a CPU, as demais esperam na fila: até o `GET /health`, que leva ~2 ms sem carga, passou de 1 s no P(95).
+3. **A API chegou ao limite de capacidade.** A carga pedia perto de 50 iterações/s, e a API atendeu cerca de 4 iterações/s.
+4. **O tempo é de processamento, não de rede.** Quase todo o tempo de cada requisição foi de espera pela resposta do servidor; a conexão levou cerca de 0,1 ms.
+
+Os pontos 1 a 3 são uma leitura dos números. Para confirmar que o bcrypt é o gargalo, falta uma execução comparativa, por exemplo, sem cadastro e login no fluxo.
+
+### Estrutura
+
+```
+k6/
+├── compras-performance.test.js   # Cenário: carga (stages), thresholds, setup e fluxo da iteração
+├── reports/                      # Relatórios gerados (ignorados pelo git)
+└── helpers/                      # Funções reutilizáveis
+    ├── config.js                 #   Lê o .env; define carga, limite, pasta dos relatórios e operações
+    ├── http.js                   #   request(): chamada com tag da operação e check do status
+    ├── auth.js                   #   register(), login(), me()
+    ├── api.js                    #   health, produtos e compras
+    └── report.js                 #   handleSummary: análises, resumo no terminal, HTML e JSON
+```
+
+Para incluir uma nova operação no teste:
+
+1. Adicione a operação em `OPERATIONS`, no `k6/helpers/config.js`, com o nome igual ao do Swagger (ex.: `'PUT /products/{id}'`), o status esperado e uma nota de custo. Isso cria o threshold da operação e a inclui no relatório.
+2. Crie a função da chamada em `k6/helpers/api.js` usando `request()`, com o mesmo nome de operação.
+3. Chame a função no fluxo, em `k6/compras-performance.test.js`.
+
+### Solução de problemas
+
+| Sintoma | Causa provável e solução |
+|---|---|
+| `'k6' não é reconhecido como um comando` | O terminal foi aberto antes da instalação. Abra um terminal novo; se persistir, confira se `C:\Program Files\k6` está no `PATH`. |
+| `Não foi possível autenticar o admin` | A API não está no ar, ou `ADMIN_EMAIL`/`ADMIN_PASSWORD` estão errados no `.env`. |
+| `could not open 'k6/reports/...'` | O `k6` foi chamado diretamente e a pasta não existe. Crie a pasta ou use `npm run test:performance`. |
+| `thresholds ... have been crossed` (código 99) | O critério de P(95) não foi atingido. O relatório mostra quais operações passaram do limite. |
+| Tempos piores a cada execução | A base cresce a cada rodada. Reinicie a API entre as execuções. |
+
+O teste de performance **não** roda na pipeline do GitHub Actions: ele precisa do k6 instalado e é feito para rodar localmente.
+
 ## URLs importantes
 
 | URL                                          | Descrição               |
@@ -331,5 +510,6 @@ Cada execução cria um usuário (`automacao.<timestamp>@compras.com`), um produ
 
 - **Banco em memória:** os dados existem só enquanto o processo roda. Ao reiniciar, a carga de teste é refeita.
 - **Segurança:** o `JWT_SECRET` padrão serve apenas para desenvolvimento. Defina outro valor em qualquer ambiente compartilhado. As senhas são guardadas com hash bcrypt.
-- **Testes:** veja a seção [Testes automatizados](#testes-automatizados). Os testes atuais rodam contra a API no ar. Se um dia for preciso rodá-los sem subir o servidor, o `src/server.js` exporta `createApp()`, e `src/database/inMemoryDb.js` expõe `reset()` para limpar o banco entre testes.
+- **Performance:** com 50 VUs, a API ainda não atende o critério de P(95) < 200 ms. Os números apontam o custo de CPU do bcrypt no cadastro e no login, mas isso ainda não foi confirmado. Veja [Último resultado](#último-resultado).
+- **Testes:** veja as seções [Testes automatizados](#testes-automatizados) e [Testes de performance (k6)](#testes-de-performance-k6). Os testes atuais rodam contra a API no ar. Se um dia for preciso rodá-los sem subir o servidor, o `src/server.js` exporta `createApp()`, e `src/database/inMemoryDb.js` expõe `reset()` para limpar o banco entre testes.
 - **Perfis:** novos cadastros recebem o perfil `customer`. Só o `admin` cadastra produtos.
