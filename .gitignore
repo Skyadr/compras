@@ -3,3 +3,4 @@ logs/
 reports/
 .env
 relatorios/
+relatorio-testes-json-schema.md
